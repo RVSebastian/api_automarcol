@@ -299,8 +299,57 @@ export const getClientCarInfo = async (req, res) => {
   let test = "";
 
   try {
-    /* A query to the Service database. */
+    const cleanPlate = (plate || "").toString().trim();
 
+    /* 1. Prioridad: Consulta directa a la compra del vehículo en referencias_imp + terceros */
+    try {
+      const compra = await pool.request().query(`SELECT TOP 1
+        i.placa,
+        t.nombres AS NombresCliente,
+        r.descripcion AS DescripcionModelo,
+        t.celular AS Celular1,
+        t.mail AS Email,
+        t.nit AS NitCliente
+        FROM referencias r, referencias_imp i 
+        LEFT JOIN terceros t ON i.nit_comprador = t.nit 
+        WHERE r.conversion = -1 
+          AND i.placa = '${cleanPlate}' 
+          AND i.codigo = r.codigo 
+        ORDER BY i.motor`);
+
+      if (compra && compra.recordset && compra.recordset.length > 0 && compra.recordset[0].NombresCliente) {
+        let {
+          NombresCliente = "No encontrado",
+          Celular1 = "No encontrado",
+          Email = "No encontrado",
+          DescripcionModelo = "No encontrado",
+          NitCliente = "No encontrado",
+        } = compra.recordset[0];
+
+        const descUpper = (DescripcionModelo || "").toUpperCase();
+        if (descUpper.includes("FOTON") || descUpper.includes("BAJAJ")) {
+          sedeTaller =
+            "Av. 7 #21 Norte-2 a 21 Norte-110 Centro Empresarial la estación";
+        } else {
+          sedeTaller = "Av. Libertadores #2-160, Cúcuta, Norte de Santander";
+        }
+
+        return res.status(200).json({
+          NombresCliente: (NombresCliente || "").trim(),
+          Celular1: Celular1 || "No encontrado",
+          Email: Email || "No encontrado",
+          VIN: null,
+          DescripcionModelo: DescripcionModelo || "No encontrado",
+          AnoModelo: null,
+          NitCliente: NitCliente || "No encontrado",
+          sedeTaller,
+        });
+      }
+    } catch (errCompra) {
+      console.error("Error en consulta directa de compra:", errCompra);
+    }
+
+    /* 2. Fallback a base de datos de servicio / taller (SERVTA_HISTORICO) */
     const taller = await pool.request().query(`SELECT NombresCliente,
       ApellidosCliente,
       Celular1,
